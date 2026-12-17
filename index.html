@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>各年級人數統計</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #f4f6f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      padding: 24px;
+      color: #1f2937;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      padding: 32px;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      width: 100%;
+      height: 400px;
+    }
+
+    .fallback-box {
+      display: none;
+      margin-top: 16px;
+      text-align: center;
+      font-size: 14px;
+      color: #6b7280;
+    }
+
+    .fallback-box label {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 6px 14px;
+      background-color: #3b82f6;
+      color: #ffffff;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background-color 0.2s;
+    }
+
+    .fallback-box label:hover {
+      background-color: #2563eb;
+    }
+
+    .fallback-box input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="chart-wrapper">
+      <canvas id="gradeChart"></canvas>
+    </div>
+    <div id="fallbackBox" class="fallback-box">
+      無法自動讀取 08-02.csv（請確認是否透過本機伺服器開啟），您也可以手動選取檔案：
+      <label for="csvFileInput">選擇 CSV 檔案</label>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+    </div>
+  </div>
+
+  <script>
+    Chart.register(ChartDataLabels);
+
+    let chartInstance = null;
+
+    function parseCSV(text) {
+      // 移除 UTF-8 BOM 並分割每一行
+      const lines = text.replace(/^﻿/, '').trim().split(/?
+/);
+      const labels = [];
+      const values = [];
+
+      // 從第二行開始讀取（略過標題列）
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        const [grade, countStr] = line.split(',').map(s => s.trim());
+        const count = Number(countStr);
+        if (grade && !Number.isNaN(count)) {
+          labels.push(grade);
+          values.push(count);
+        }
+      }
+      return { labels, values };
+    }
+
+    function renderChart(labels, values) {
+      const ctx = document.getElementById('gradeChart').getContext('2d');
+      const maxVal = Math.max(...values, 10);
+
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: '人數',
+            data: values,
+            backgroundColor: [
+              'rgba(59, 130, 246, 0.85)',
+              'rgba(16, 185, 129, 0.85)',
+              'rgba(245, 158, 11, 0.85)',
+              'rgba(99, 102, 241, 0.85)'
+            ],
+            borderColor: [
+              'rgb(59, 130, 246)',
+              'rgb(16, 185, 129)',
+              'rgb(245, 158, 11)',
+              'rgb(99, 102, 241)'
+            ],
+            borderWidth: 1,
+            borderRadius: 8,
+            maxBarThickness: 72
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            title: {
+              display: true,
+              text: '各年級人數統計',
+              font: {
+                size: 20,
+                weight: '600'
+              },
+              color: '#111827',
+              padding: {
+                bottom: 24
+              }
+            },
+            legend: {
+              display: false
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ` 人數：${ctx.parsed.y} 人`
+              }
+            },
+            datalabels: {
+              anchor: 'end',
+              align: 'top',
+              offset: 4,
+              color: '#374151',
+              font: {
+                size: 14,
+                weight: '600'
+              },
+              formatter: (value) => `${value} 人`
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              suggestedMax: Math.ceil((maxVal * 1.15) / 10) * 10,
+              grid: {
+                color: '#f1f5f9'
+              },
+              ticks: {
+                color: '#64748b',
+                font: { size: 13 }
+              }
+            },
+            x: {
+              grid: {
+                display: false
+              },
+              ticks: {
+                color: '#334155',
+                font: {
+                  size: 14,
+                  weight: '500'
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    async function loadDefaultCSV() {
+      try {
+        const response = await fetch('08-02.csv');
+        if (!response.ok) {
+          throw new Error('讀取失敗');
+        }
+        const text = await response.text();
+        const { labels, values } = parseCSV(text);
+        if (labels.length === 0) {
+          throw new Error('CSV 格式不符');
+        }
+        renderChart(labels, values);
+      } catch (err) {
+        document.getElementById('fallbackBox').style.display = 'block';
+      }
+    }
+
+    document.getElementById('csvFileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const { labels, values } = parseCSV(event.target.result);
+        if (labels.length > 0) {
+          renderChart(labels, values);
+          document.getElementById('fallbackBox').style.display = 'none';
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+
+    loadDefaultCSV();
+  </script>
+</body>
+</html>
